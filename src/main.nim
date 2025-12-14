@@ -1,18 +1,17 @@
-import sdl2, sdl2/gfx
+import sdl2_nim/[sdl, sdl_gfx_framerate]
 import machine, rasteriser, basics, eventqueue, irq, gpu, savestates, cdrom, timer, cpu
 import std/os
 import std/[monotimes, options, heapqueue, tables, algorithm]
 #import std/strformat
-import imguin/nimsdl2_opengl
-include imguin/simple
+import imguin/[simple, cimgui, impl_sdl2, impl_sdlrenderer2]
 
-discard sdl2.init(INIT_EVERYTHING)
+discard sdl.init(INIT_EVERYTHING)
 
 var
-  window: WindowPtr
-  render: RendererPtr
+  window: Window
+  render: Renderer
 
-window = createWindow("PSX Emulator", 100, 100, 1024, 768, SDL_WINDOW_SHOWN)
+window = createWindow("PSX Emulator", 100, 100, 1024, 768, WINDOW_SHOWN)
 render = createRenderer(window, -1, Renderer_Accelerated or Renderer_PresentVsync or Renderer_TargetTexture)
 
 let
@@ -24,7 +23,7 @@ var
 
 var
   width, height: int
-  display: SurfacePtr = nil
+  display: Surface = nil
   showVRam: bool = false
   fastForward: bool = true
 
@@ -35,7 +34,7 @@ proc resizeDisplay: bool =
   if width != newWidth or height != newHeight or display == nil:
     width = newWidth
     height = newHeight
-    display.destroy
+    if display != nil: display.freeSurface
     display = createRGBSurface(0, width.int32, height.int32, 32, 0xff, 0xff00, 0xff0000, 0)
     result = true
   else:
@@ -44,12 +43,12 @@ proc resizeDisplay: bool =
 discard resizeDisplay()
 
 var
-  evt = sdl2.defaultEvent
+  evt: Event
   runGame = true
 
 var fps: FpsManager
-fps.init
-fps.setFramerate refreshRate[region].cint
+initFramerate(addr fps)
+discard setFramerate(addr fps, refreshRate[region].uint32)
 
 func rampVal(i: int): int =
   const
@@ -65,15 +64,15 @@ func rampVal(i: int): int =
 
 var ramp: array[256, uint16]
 for i in 0..<256: ramp[i] = rampVal(i).uint16
-discard window.setGammaRamp(addr ramp[0], addr ramp[0], addr ramp[0])
+#discard window.setGammaRamp(addr ramp[0], addr ramp[0], addr ramp[0])
 
 var prevClocks: MonoTime = getMonoTime()
-events.every(proc: int64 = clockRate, "rate") do():
+eventqueue.events.every(proc: int64 = clockRate, "rate") do():
   let clocks: MonoTime = getMonoTime()
   #echo fmt"{(clocks.ticks-prevClocks.ticks).float/1000000000}s to simulate one second"
   prevClocks = clocks
 
-events.every(proc: int64 = clockRate, "dump ram") do():
+eventqueue.events.every(proc: int64 = clockRate, "dump ram") do():
   dumpRAM("ram")
 
 if paramCount() >= 1:
@@ -83,7 +82,7 @@ var state: State = save()
 
 var lastFrameTime = getMonoTime()
 
-events.every(proc: int64 = clockRate, "histogram") do():
+eventqueue.events.every(proc: int64 = clockRate, "histogram") do():
   var heap: HeapQueue[tuple[count: int, pc: word]]
   var total: int = 0
   for pc, count in histogram.pairs:
@@ -105,7 +104,7 @@ events.every(proc: int64 = clockRate, "histogram") do():
 
 var showDemo = false
 var showMenu = false
-igCreateContext(nil)
+discard igCreateContext(nil)
 #defer: igDestroyContext(nil)
 
 doAssert ImGui_ImplSdl2_InitForSDLRenderer(cast[ptr SdlWindow](window) , cast[ptr SdlRenderer](render))
@@ -117,12 +116,12 @@ doAssert ImGui_ImplSdlRenderer2_Init(cast[ptr SdlRenderer](render))
 igStyleColorsClassic(nil)
 
 while runGame:
-  while pollEvent(evt):
+  while pollEvent(addr evt) != 0:
     ImGui_ImplSDL2_ProcessEvent(cast[ptr SdlEvent](addr evt))
-    if evt.kind == QuitEvent:
+    if evt.kind == QUIT:
       runGame = false
       break
-    elif evt.kind == KeyDown:
+    elif evt.kind == KEYDOWN:
       case evt.key.keysym.sym
       of K_S:
         echo "saving"
@@ -174,11 +173,11 @@ while runGame:
   if showMenu:
     if igBeginMainMenuBar():
       if igBeginMenu("Options", true):
-        igMenuItemBoolPtr("Pause", "p", addr paused, true)
-        igMenuItemBoolPtr("Fast forward", "w", addr fastForward, true)
-        igMenuItemBoolPtr("Debug timers", "t", addr timerDebug, true)
-        igMenuItemBoolPtr("Show VRAM", "v", addr showVram, true)
-        igMenuItemBoolPtr("Show Dear ImGui demo", "d", addr showDemo, true)
+        discard igMenuItemBoolPtr("Pause", "p", addr paused, true)
+        discard igMenuItemBoolPtr("Fast forward", "w", addr fastForward, true)
+        discard igMenuItemBoolPtr("Debug timers", "t", addr timerDebug, true)
+        discard igMenuItemBoolPtr("Show VRAM", "v", addr showVram, true)
+        discard igMenuItemBoolPtr("Show Dear ImGui demo", "d", addr showDemo, true)
         igEndMenu()
       igEndMainMenuBar()
 
@@ -186,9 +185,9 @@ while runGame:
   runSystem(nextVBlankDelta())
   runSystem(vblankClocks())
 
-  if fps.getFramerate != refreshRate[region].cint:
-    fps.setFramerate refreshRate[region].cint
-  if not fastForward: fps.delay
+  if getFramerate(addr fps) != refreshRate[region].cint:
+    discard setFramerate(addr fps, refreshRate[region].uint32)
+  if not fastForward: discard framerateDelay(addr fps)
 
   let resized = resizeDisplay()
   let lines =
@@ -202,30 +201,30 @@ while runGame:
       else: lines.get.int == i mod 2
     if shouldDraw:
       if displayAreaDepth() == Depth15 or showVram:
-        var srcRect = rect(area.x1.cint, (area.y1 + i).cint, width.cint, 1)
-        var destRect = rect(0, i.cint, width.cint, 1)
-        surface.blitSurface addr(srcRect), display, addr(destRect)
+        var srcRect = sdl.Rect(x: area.x1.cint, y: (area.y1 + i).cint, w: width.cint, h: 1)
+        var destRect = sdl.Rect(x: 0, y: i.cint, w: width.cint, h: 1)
+        discard surface.blitSurface(addr(srcRect), display, addr(destRect))
       else:
         # 24-bit - we can't easily blit, but have to copy one by one
         for j in 0..<width:
           pixel = getPixel24(area.x1, j, area.y1 + i)
-          var srcRect = rect(0, 0, width.cint, 1)
-          var destRect = rect(j.cint, i.cint, 1, 1)
-          pixelSurface.blitSurface addr(srcRect), display, addr(destRect)
+          var srcRect = sdl.Rect(x: 0, y: 0, w: width.cint, h: 1)
+          var destRect = sdl.Rect(x: j.cint, y: i.cint, w: 1, h: 1)
+          discard pixelSurface.blitSurface(addr(srcRect), display, addr(destRect))
 
   let time = getMonoTime()
   lastFrameTime = time
   let texture = render.createTextureFromSurface(if showVRam: surface else: display)
 #  discard render.setLogicalSize(if showVRam: 1024 else: width, if showVRam: 512 else: height)
-  render.setDrawColor 0, 0, 0, 255
-  render.clear
+  discard render.setRenderDrawColor(0, 0, 0, 255)
+  discard render.renderClear()
   if displayEnabled() or showVRam:
-    render.copy texture, nil, nil
-  texture.destroy
+    discard render.renderCopy(texture, nil, nil)
+  texture.destroyTexture()
 
   igRender()
-  ImGui_ImplSdlRenderer2_RenderDrawData(igGetDrawData())
-  render.present
+  ImGui_ImplSdlRenderer2_RenderDrawData(cast[ptr sdl_basetype.ImDrawData](igGetDrawData()), cast[ptr SDL_Renderer](render))
+  render.renderPresent
 
-destroy render
-destroy window
+destroyRenderer render
+destroyWindow window

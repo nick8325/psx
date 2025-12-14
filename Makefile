@@ -1,11 +1,12 @@
 OPTS?=
+FLAGS?=--cincludes:/usr/include/SDL2
 
 all:
-	nim c -d:release ${OPTS} src/main
+	nim c -d:release ${OPTS} ${FLAGS} src/main
 
 jollygood: 
 	mkdir -p cores/psx
-	nim c -d:release -o:cores/psx/psx.so --app:lib ${OPTS} -p:src src/jollygood/core
+	nim c -d:release -o:cores/psx/psx.so --app:lib ${OPTS} ${FLAGS} -p:src src/jollygood/core
 
 run: all
 	src/main
