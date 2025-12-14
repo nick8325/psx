@@ -1,5 +1,11 @@
 gtkwave for viewing waveforms
 
+"
+A funny detail was that the uv values was an integer from 0 - 63,
+divided by 64, and that meant that the uv values could never reach 1,
+only 1 - 1 / 64. So if you look at the textring of most games you have
+32 * 32 textures where the last row of pixels is only half the width."
+
 "Nocash was very likely fucking up something while measuring" - on
 "RGB Intensity Notes", section has been removed now
 
@@ -27,3 +33,6 @@ Features:
 * Implement on-disk save states
 * Add a debugger
 * Use Nim effect system to check use of 'effect:' in GPU coroutine thingy
+
+ just remember to implement that behavior where if an IRQ lands right in a GTE instruction you should skip it
+ oh btw I meant you should skip the GTE instruction, not the IRQ lol
