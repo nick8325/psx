@@ -2,7 +2,7 @@
 
 import basics, utils, irq, eventqueue, savestates
 import std/[strformat, math, options, deques, sugar]
-import sdl2
+import sdl3_nim
 
 const loggerComponent = logJoy
 
@@ -32,27 +32,27 @@ proc send(controller: var Controller, val: uint8): tuple[done: bool, reply: seq[
     return (done: false, reply: @[0x5au8])
   of 2:
     controller.pos.inc
-    let keys = getKeyboardState()
+    let keys = cast[ptr UncheckedArray[bool]](SDL_GetKeyboardState(nil))
     var keys1: uint8 = 0xff
-    if keys[SDL_SCANCODE_RSHIFT.int] == 1: keys1 = keys1 and not 0x1u8
-    if keys[SDL_SCANCODE_RETURN.int] == 1: keys1 = keys1 and not 0x8u8
-    if keys[SDL_SCANCODE_UP.int] == 1: keys1 = keys1 and not 0x10u8
-    if keys[SDL_SCANCODE_RIGHT.int] == 1: keys1 = keys1 and not 0x20u8
-    if keys[SDL_SCANCODE_DOWN.int] == 1: keys1 = keys1 and not 0x40u8
-    if keys[SDL_SCANCODE_LEFT.int] == 1: keys1 = keys1 and not 0x80u8
+    if keys[SDL_SCANCODE_RSHIFT.int]: keys1 = keys1 and not 0x1u8
+    if keys[SDL_SCANCODE_RETURN.int]: keys1 = keys1 and not 0x8u8
+    if keys[SDL_SCANCODE_UP.int]: keys1 = keys1 and not 0x10u8
+    if keys[SDL_SCANCODE_RIGHT.int]: keys1 = keys1 and not 0x20u8
+    if keys[SDL_SCANCODE_DOWN.int]: keys1 = keys1 and not 0x40u8
+    if keys[SDL_SCANCODE_LEFT.int]: keys1 = keys1 and not 0x80u8
     return (done: false, reply: @[keys1])
   of 3:
     controller.pos = 0
-    let keys = getKeyboardState()
+    let keys = cast[ptr UncheckedArray[bool]](SDL_GetKeyboardState(nil))
     var keys2: uint8 = 0xff
-    if keys[SDL_SCANCODE_F.int] == 1: keys2 = keys2 and not 0x1u8
-    if keys[SDL_SCANCODE_V.int] == 1: keys2 = keys2 and not 0x2u8
-    if keys[SDL_SCANCODE_D.int] == 1: keys2 = keys2 and not 0x4u8
-    if keys[SDL_SCANCODE_C.int] == 1: keys2 = keys2 and not 0x8u8
-    if keys[SDL_SCANCODE_S.int] == 1: keys2 = keys2 and not 0x10u8
-    if keys[SDL_SCANCODE_Z.int] == 1: keys2 = keys2 and not 0x20u8
-    if keys[SDL_SCANCODE_X.int] == 1: keys2 = keys2 and not 0x40u8
-    if keys[SDL_SCANCODE_A.int] == 1: keys2 = keys2 and not 0x80u8
+    if keys[SDL_SCANCODE_F.int]: keys2 = keys2 and not 0x1u8
+    if keys[SDL_SCANCODE_V.int]: keys2 = keys2 and not 0x2u8
+    if keys[SDL_SCANCODE_D.int]: keys2 = keys2 and not 0x4u8
+    if keys[SDL_SCANCODE_C.int]: keys2 = keys2 and not 0x8u8
+    if keys[SDL_SCANCODE_S.int]: keys2 = keys2 and not 0x10u8
+    if keys[SDL_SCANCODE_Z.int]: keys2 = keys2 and not 0x20u8
+    if keys[SDL_SCANCODE_X.int]: keys2 = keys2 and not 0x40u8
+    if keys[SDL_SCANCODE_A.int]: keys2 = keys2 and not 0x80u8
     return (done: true, reply: @[keys2])
 
 type

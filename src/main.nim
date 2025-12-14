@@ -1,29 +1,45 @@
-import sdl2_nim/[sdl, sdl_gfx_framerate]
+import sdl3_nim
 import machine, rasteriser, basics, eventqueue, irq, gpu, savestates, cdrom, timer, cpu
 import std/os
 import std/[monotimes, options, heapqueue, tables, algorithm]
 #import std/strformat
-import imguin/[simple, cimgui, impl_sdl2, impl_sdlrenderer2]
+import imguin/[simple, cimgui, impl_sdl3, impl_sdlrenderer3]
 
-discard sdl.init(INIT_EVERYTHING)
+template check(x: bool): untyped =
+  if not x:
+    echo $SDL_GetError()
+    assert false
+
+template check[T](x: ptr[T]): untyped =
+  block:
+    if x == nil:
+      echo $SDL_GetError()
+      assert false
+    x
+
+check SDL_Init(0xffffffffu32)
 
 var
-  window: Window
-  render: Renderer
+  window: ptr SDL_Window
+  render: ptr SDL_Renderer
 
-window = createWindow("PSX Emulator", 100, 100, 1024, 768, WINDOW_SHOWN)
-render = createRenderer(window, -1, Renderer_Accelerated or Renderer_PresentVsync or Renderer_TargetTexture)
+check SDL_CreateWindowAndRenderer("PSX Emulator", 1024, 768, SDL_WINDOW_OPENGL, addr window, addr render)
 
 let
-  surface = createRGBSurfaceFrom(addr vram, 1024, 512, 32, 4*1024, 0xff, 0xff00u32, 0xff0000u32, 0)
+  pixelFormat = SDL_GetPixelFormatForMasks(32, 0xff, 0xff00u32, 0xff0000u32, 0)
+
+assert pixelFormat != SDL_PIXELFORMAT_UNKNOWN
+
+let
+  surface = check SDL_CreateSurfaceFrom(1024, 512, pixelFormat, addr vram, 1024*4)
 
 var
   pixel: Pixel
-  pixelSurface = createRGBSurfaceFrom(addr pixel, 1, 1, 32, 4, 0xff, 0xff00u32, 0xff0000u32, 0)
+  pixelSurface = check SDL_CreateSurfaceFrom(1, 1, pixelFormat, addr pixel, 4)
 
 var
   width, height: int
-  display: Surface = nil
+  display: ptr SDL_Surface = nil
   showVRam: bool = false
   fastForward: bool = true
 
@@ -34,8 +50,8 @@ proc resizeDisplay: bool =
   if width != newWidth or height != newHeight or display == nil:
     width = newWidth
     height = newHeight
-    if display != nil: display.freeSurface
-    display = createRGBSurface(0, width.int32, height.int32, 32, 0xff, 0xff00, 0xff0000, 0)
+    if display != nil: SDL_DestroySurface(display)
+    display = SDL_CreateSurface(width.int32, height.int32, pixelFormat)
     result = true
   else:
     result = false
@@ -43,12 +59,12 @@ proc resizeDisplay: bool =
 discard resizeDisplay()
 
 var
-  evt: Event
+  evt: SDL_Event
   runGame = true
 
-var fps: FpsManager
-initFramerate(addr fps)
-discard setFramerate(addr fps, refreshRate[region].uint32)
+#var fps: FpsManager
+#initFramerate(addr fps)
+#discard setFramerate(addr fps, refreshRate[region].uint32)
 
 func rampVal(i: int): int =
   const
@@ -107,65 +123,65 @@ var showMenu = false
 discard igCreateContext(nil)
 #defer: igDestroyContext(nil)
 
-doAssert ImGui_ImplSdl2_InitForSDLRenderer(cast[ptr SdlWindow](window) , cast[ptr SdlRenderer](render))
-#defer: ImGui_ImplSDL2_Shutdown()
-
-doAssert ImGui_ImplSdlRenderer2_Init(cast[ptr SdlRenderer](render))
+doAssert ImGui_ImplSdlRenderer3_Init(cast[ptr SdlRenderer](render))
 #defer: ImGui_ImplOpenGL3_Shutdown()
+
+doAssert ImGui_ImplSdl3_InitForSDLRenderer(cast[ptr SdlWindow](window), cast[ptr SdlRenderer](render))
+#defer: ImGui_ImplSDL2_Shutdown()
 
 igStyleColorsClassic(nil)
 
 while runGame:
-  while pollEvent(addr evt) != 0:
-    ImGui_ImplSDL2_ProcessEvent(cast[ptr SdlEvent](addr evt))
-    if evt.kind == QUIT:
+  while SDL_PollEvent(addr evt):
+    ImGui_ImplSDL3_ProcessEvent(cast[ptr SdlEvent](addr evt))
+    if SDL_EventType(evt.type_field) == SDL_EVENT_QUIT:
       runGame = false
       break
-    elif evt.kind == KEYDOWN:
-      case evt.key.keysym.sym
-      of K_S:
+    elif SDL_EventType(evt.type_field) == SDL_EVENT_KEYDOWN:
+      case evt.key.key
+      of SDLK_S:
         echo "saving"
         state = save()
 
-      of K_L:
+      of SDLK_L:
         echo "loading"
         load(state)
 
-      of K_I:
+      of SDLK_I:
         echo "triggering IRQs"
         for irq in 0..10:
           irqs.signal(irq)
 
-      of K_C:
+      of SDLK_C:
         echo dumpCDROM()
 
-      of K_V:
+      of SDLK_V:
         showVRam = not showVRam
 
-      of K_W:
+      of SDLK_W:
         fastForward = not fastForward
 
-      of K_T:
+      of SDLK_T:
         timerDebug = not timerDebug
 
-      of K_SPACE:
+      of SDLK_SPACE:
         paused = false
 
-      of K_P:
+      of SDLK_P:
         pauseOnPrimitive = not pauseOnPrimitive
         paused = false
 
-      of K_M:
+      of SDLK_M:
         showMenu = not showMenu
 
-      of K_D:
+      of SDLK_D:
         showDemo = not showDemo
 
       else:
         echo "unknown key"
 
-  ImGui_ImplSdlRenderer2_NewFrame()
-  ImGui_ImplSdl2_NewFrame()
+  ImGui_ImplSdlRenderer3_NewFrame()
+  ImGui_ImplSdl3_NewFrame()
   igNewFrame()
 
   if showDemo:
@@ -185,9 +201,9 @@ while runGame:
   runSystem(nextVBlankDelta())
   runSystem(vblankClocks())
 
-  if getFramerate(addr fps) != refreshRate[region].cint:
-    discard setFramerate(addr fps, refreshRate[region].uint32)
-  if not fastForward: discard framerateDelay(addr fps)
+  #if getFramerate(addr fps) != refreshRate[region].cint:
+  #  check setFramerate(addr fps, refreshRate[region].uint32)
+  #if not fastForward: check framerateDelay(addr fps)
 
   let resized = resizeDisplay()
   let lines =
@@ -201,30 +217,30 @@ while runGame:
       else: lines.get.int == i mod 2
     if shouldDraw:
       if displayAreaDepth() == Depth15 or showVram:
-        var srcRect = sdl.Rect(x: area.x1.cint, y: (area.y1 + i).cint, w: width.cint, h: 1)
-        var destRect = sdl.Rect(x: 0, y: i.cint, w: width.cint, h: 1)
-        discard surface.blitSurface(addr(srcRect), display, addr(destRect))
+        var srcRect = SDL_Rect(x: area.x1.cint, y: (area.y1 + i).cint, w: width.cint, h: 1)
+        var destRect = SDL_Rect(x: 0, y: i.cint, w: width.cint, h: 1)
+        check SDL_BlitSurface(surface, addr(srcRect), display, addr(destRect))
       else:
         # 24-bit - we can't easily blit, but have to copy one by one
         for j in 0..<width:
           pixel = getPixel24(area.x1, j, area.y1 + i)
-          var srcRect = sdl.Rect(x: 0, y: 0, w: width.cint, h: 1)
-          var destRect = sdl.Rect(x: j.cint, y: i.cint, w: 1, h: 1)
-          discard pixelSurface.blitSurface(addr(srcRect), display, addr(destRect))
+          var srcRect = SDL_Rect(x: 0, y: 0, w: width.cint, h: 1)
+          var destRect = SDL_Rect(x: j.cint, y: i.cint, w: 1, h: 1)
+          check SDL_BlitSurface(pixelSurface, addr(srcRect), display, addr(destRect))
 
   let time = getMonoTime()
   lastFrameTime = time
-  let texture = render.createTextureFromSurface(if showVRam: surface else: display)
-#  discard render.setLogicalSize(if showVRam: 1024 else: width, if showVRam: 512 else: height)
-  discard render.setRenderDrawColor(0, 0, 0, 255)
-  discard render.renderClear()
+  let texture = check SDL_CreateTextureFromSurface(render, if showVRam: surface else: display)
+#  check render.setLogicalSize(if showVRam: 1024 else: width, if showVRam: 512 else: height)
+  check SDL_SetRenderDrawColor(render, 0, 0, 0, 255)
+  check SDL_RenderClear(render)
   if displayEnabled() or showVRam:
-    discard render.renderCopy(texture, nil, nil)
-  texture.destroyTexture()
+    check SDL_RenderTexture(render, texture, nil, nil)
+  SDL_DestroyTexture(texture)
 
   igRender()
-  ImGui_ImplSdlRenderer2_RenderDrawData(cast[ptr sdl_basetype.ImDrawData](igGetDrawData()), cast[ptr SDL_Renderer](render))
-  render.renderPresent
+  ImGui_ImplSdlRenderer3_RenderDrawData(cast[ptr impl_sdlrenderer3.ImDrawData](igGetDrawData()), render)
+  SDL_RenderPresent(render)
 
-destroyRenderer render
-destroyWindow window
+SDL_DestroyRenderer(render)
+SDL_DestroyWindow(window)
