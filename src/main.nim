@@ -5,11 +5,13 @@ import std/[monotimes, options, heapqueue, tables, algorithm]
 import raylib
 import rlgl
 import std/strformat
-from opengl import glBlendColor
+import imguin/[simple, cimgui]
+import rlimgui
 
 proc glBlendColor(r, g, b, a: float) {.header: "GL/gl.h", importc: "glBlendColor".}
 
 initWindow(1024, 1024, "PSX Emulator")
+rlImGuiSetup(true)
 setExitKey(KeyboardKey.Null)
 setWindowMinSize(512, 512)
 setWindowState(flags(WindowResizable))
@@ -25,7 +27,7 @@ var
   displayTexture: raylib.Texture
 
 proc updateTexture(texture: raylib.Texture, image: Image) =
-  updateTexture(texture, cast[ptr UncheckedArray[Color]](image.data).toOpenArray(0, image.width*image.height-1))
+  updateTexture(texture, cast[ptr UncheckedArray[raylib.Color]](image.data).toOpenArray(0, image.width*image.height-1))
 
 proc resizeDisplay(width, height: int32) =
   displayImage = genImageColor(width, height, Black)
@@ -74,7 +76,7 @@ var showMenu = false
 
 #discard igCreateContext(nil)
 #defer: igDestroyContext(nil)
-#igStyleColorsClassic(nil)
+igStyleColorsClassic(nil)
 
 while not windowShouldClose():
   if isKeyPressed(KeyboardKey.S):
@@ -115,21 +117,6 @@ while not windowShouldClose():
   if isKeyPressed(KeyboardKey.D):
     showDemo = not showDemo
 
-  #igNewFrame()
-
-  #if showDemo:
-  #  igShowDemoWindow(addr showDemo)
-  #if showMenu:
-  #  if igBeginMainMenuBar():
-  #    if igBeginMenu("Options", true):
-  #      discard igMenuItemBoolPtr("Pause", "p", addr paused, true)
-  #      discard igMenuItemBoolPtr("Fast forward", "w", addr fastForward, true)
-  #      discard igMenuItemBoolPtr("Debug timers", "t", addr timerDebug, true)
-  #      discard igMenuItemBoolPtr("Show VRAM", "v", addr showVram, true)
-  #      discard igMenuItemBoolPtr("Show Dear ImGui demo", "d", addr showDemo, true)
-  #      igEndMenu()
-  #    igEndMainMenuBar()
-
   # TODO: this seems to be running slow. Clean up the vblank handling.
   setTargetFPS(refreshRate[region].int32)
   runSystem(nextVBlankDelta())
@@ -144,7 +131,7 @@ while not windowShouldClose():
   for i in 0 ..< screenHeight():
     for j in 0 ..< screenWidth():
       let pixel = gpu.display[i][j]
-      imageDrawPixel(displayImage, j.int32, i.int32, Color(r: pixel.red.uint8, g: pixel.green.uint8, b: pixel.blue.uint8, a: 255))
+      imageDrawPixel(displayImage, j.int32, i.int32, raylib.Color(r: pixel.red.uint8, g: pixel.green.uint8, b: pixel.blue.uint8, a: 255))
 
   let time = getMonoTime()
   lastFrameTime = time
@@ -167,7 +154,27 @@ while not windowShouldClose():
   glBlendColor(0, 0, 0, 1)
   blendMode(CustomSeparate):
     drawTexture(texture[], sourceRect, destRect, Vector2(x: 0, y: 0), 0, White)
+
+  rlImGuiBegin()
+  #igNewFrame()
+
+  if showDemo:
+    igShowDemoWindow(addr showDemo)
+  if showMenu:
+    if igBeginMainMenuBar():
+      if igBeginMenu("Options", true):
+        discard igMenuItem("Pause", "p", addr paused, true)
+        discard igMenuItem("Fast forward", "w", addr fastForward, true)
+        discard igMenuItem("Debug timers", "t", addr timerDebug, true)
+        discard igMenuItem("Show VRAM", "v", addr showVram, true)
+        discard igMenuItem("Show Dear ImGui demo", "d", addr showDemo, true)
+        igEndMenu()
+      igEndMainMenuBar()
+
+  #igRender()
+  rlImGuiEnd()
   endDrawing()
   echo $getFPS()
 
-#  igRender()
+rlImGuiShutdown()
+closeWindow()
