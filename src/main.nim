@@ -205,31 +205,16 @@ while runGame:
   #  check setFramerate(addr fps, refreshRate[region].uint32)
   #if not fastForward: check framerateDelay(addr fps)
 
-  let resized = resizeDisplay()
-  let lines =
-    if resized: none(bool)
-    else: renderedLines()
-  let area = displayArea()
-
-  for i in 0..<height:
-    let shouldDraw =
-      if lines.isNone(): true
-      else: lines.get.int == i mod 2
-    if shouldDraw:
-      if displayAreaDepth() == Depth15 or showVram:
-        var srcRect = SDL_Rect(x: area.x1.cint, y: (area.y1 + i).cint, w: width.cint, h: 1)
-        var destRect = SDL_Rect(x: 0, y: i.cint, w: width.cint, h: 1)
-        check SDL_BlitSurface(surface, addr(srcRect), display, addr(destRect))
-      else:
-        # 24-bit - we can't easily blit, but have to copy one by one
-        for j in 0..<width:
-          pixel = getPixel24(area.x1, j, area.y1 + i)
-          var srcRect = SDL_Rect(x: 0, y: 0, w: width.cint, h: 1)
-          var destRect = SDL_Rect(x: j.cint, y: i.cint, w: 1, h: 1)
-          check SDL_BlitSurface(pixelSurface, addr(srcRect), display, addr(destRect))
-
   let time = getMonoTime()
   lastFrameTime = time
+  discard resizeDisplay()
+  for i in 0 ..< screenHeight():
+    for j in 0 ..< screenWidth():
+      pixel = gpu.display[i][j].toPixel
+      var srcRect = SDL_Rect(x: 0, y: 0, w: width.cint, h: 1)
+      var destRect = SDL_Rect(x: j.cint, y: i.cint, w: 1, h: 1)
+      check SDL_BlitSurface(pixelSurface, addr(srcRect), display, addr(destRect))
+
   let texture = check SDL_CreateTextureFromSurface(render, if showVRam: surface else: display)
 #  check render.setLogicalSize(if showVRam: 1024 else: width, if showVRam: 512 else: height)
   check SDL_SetRenderDrawColor(render, 0, 0, 0, 255)

@@ -151,13 +151,13 @@ Pixel16.bitfield green5, int, 5, 5
 Pixel16.bitfield blue5, int, 10, 5
 Pixel16.bitfield mask, bool, 15, 1
 
-func toPixel(c: Colour, mask: bool = false): Pixel =
+func toPixel*(c: Colour, mask: bool = false): Pixel =
   result.red = int(c.red)
   result.green = int(c.green)
   result.blue = int(c.blue)
   result.mask = mask
 
-func toPixel(p: Pixel16): Pixel =
+func toPixel*(p: Pixel16): Pixel =
   result.red = p.red5 * 8
   result.green = p.green5 * 8
   result.blue = p.blue5 * 8
@@ -169,7 +169,7 @@ func toPixel16(p: Pixel): Pixel16 =
   result.blue5 = int(p.blue shr 3)
   result.mask = p.mask
 
-func toColour(p: Pixel): Colour =
+func toColour*(p: Pixel): Colour =
   result.red = p.red
   result.green = p.green
   result.blue = p.blue

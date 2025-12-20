@@ -371,6 +371,36 @@ proc renderedLines*: Option[bool] =
     screen.verticalInterlace:
     result = some(screen.frameNumber.testBit(0))
 
+# Display output
+
+var
+  display*: array[512, array[1024, rasteriser.Colour]]
+  displayWidth = 0
+  displayHeight = 0
+
+onVSync("draw display") do ():
+  if displayWidth != screenWidth() or displayHeight != screenHeight():
+    display = typeof(display).default
+    displayWidth = screenWidth()
+    displayHeight = screenHeight()
+
+  let lines = renderedLines()
+  let area = displayArea()
+
+  for i in 0 ..< displayHeight:
+    let shouldDraw =
+      if lines.isNone(): true
+      else: lines.get.int == i mod 2
+    if shouldDraw:
+      if displayAreaDepth() == Depth15:
+        for j in 0..<displayWidth:
+          let pixel = getPixel(area.x1 + j, area.y1 + i).toColour
+          display[i][j] = pixel
+      else:
+        for j in 0..<displayWidth:
+          let pixel = getPixel24(area.x1, j, area.y1 + i).toColour
+          display[i][j] = pixel
+
 # Helper functions
 
 proc rasteriserSettings(transparent: bool, dither: bool, crop: bool, interlace: bool): rasteriser.Settings =
