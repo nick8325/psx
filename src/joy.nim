@@ -2,7 +2,7 @@
 
 import basics, utils, irq, eventqueue, savestates
 import std/[strformat, math, options, deques, sugar]
-import sdl3_nim
+import raylib
 
 const loggerComponent = logJoy
 
@@ -32,34 +32,32 @@ proc send(controller: var Controller, val: uint8): tuple[done: bool, reply: seq[
     return (done: false, reply: @[0x5au8])
   of 2:
     controller.pos.inc
-    let keys = cast[ptr UncheckedArray[bool]](SDL_GetKeyboardState(nil))
     var keys1: uint8 = 0xff
-    if keys[SDL_SCANCODE_RSHIFT.int]: keys1 = keys1 and not 0x1u8
-    if keys[SDL_SCANCODE_RETURN.int]: keys1 = keys1 and not 0x8u8
-    if keys[SDL_SCANCODE_UP.int]: keys1 = keys1 and not 0x10u8
-    if keys[SDL_SCANCODE_RIGHT.int]: keys1 = keys1 and not 0x20u8
-    if keys[SDL_SCANCODE_DOWN.int]: keys1 = keys1 and not 0x40u8
-    if keys[SDL_SCANCODE_LEFT.int]: keys1 = keys1 and not 0x80u8
+    if isKeyDown(KeyboardKey.RightShift): keys1 = keys1 and not 0x1u8
+    if isKeyDown(KeyboardKey.Enter): keys1 = keys1 and not 0x8u8
+    if isKeyDown(KeyboardKey.Up): keys1 = keys1 and not 0x10u8
+    if isKeyDown(KeyboardKey.Right): keys1 = keys1 and not 0x20u8
+    if isKeyDown(KeyboardKey.Down): keys1 = keys1 and not 0x40u8
+    if isKeyDown(KeyboardKey.Left): keys1 = keys1 and not 0x80u8
     return (done: false, reply: @[keys1])
   of 3:
     controller.pos = 0
-    let keys = cast[ptr UncheckedArray[bool]](SDL_GetKeyboardState(nil))
     var keys2: uint8 = 0xff
-    if keys[SDL_SCANCODE_F.int]: keys2 = keys2 and not 0x1u8
-    if keys[SDL_SCANCODE_V.int]: keys2 = keys2 and not 0x2u8
-    if keys[SDL_SCANCODE_D.int]: keys2 = keys2 and not 0x4u8
-    if keys[SDL_SCANCODE_C.int]: keys2 = keys2 and not 0x8u8
-    if keys[SDL_SCANCODE_S.int]: keys2 = keys2 and not 0x10u8
-    if keys[SDL_SCANCODE_Z.int]: keys2 = keys2 and not 0x20u8
-    if keys[SDL_SCANCODE_X.int]: keys2 = keys2 and not 0x40u8
-    if keys[SDL_SCANCODE_A.int]: keys2 = keys2 and not 0x80u8
+    if isKeyDown(KeyboardKey.F): keys2 = keys2 and not 0x1u8
+    if isKeyDown(KeyboardKey.V): keys2 = keys2 and not 0x2u8
+    if isKeyDown(KeyboardKey.D): keys2 = keys2 and not 0x4u8
+    if isKeyDown(KeyboardKey.C): keys2 = keys2 and not 0x8u8
+    if isKeyDown(KeyboardKey.S): keys2 = keys2 and not 0x10u8
+    if isKeyDown(KeyboardKey.Z): keys2 = keys2 and not 0x20u8
+    if isKeyDown(KeyboardKey.X): keys2 = keys2 and not 0x40u8
+    if isKeyDown(KeyboardKey.A): keys2 = keys2 and not 0x80u8
     return (done: true, reply: @[keys2])
 
 type
   MemoryCardState {.pure.} = enum
     Initial, ReceiveID1, ReceiveID2, SendAddressMSB, SendAddressLSB,
     ReceiveCommandAck1, ReceiveCommandAck2, ReceiveAddressMSB,
-    ReceiveAddressLSB, ReceiveData, ReceiveChecksum, End
+    ReceiveAddressLSB, ReceiveData, ReceiveChecksum, Done
   MemoryCard = object
     state: MemoryCardState
     msb, lsb: uint8
@@ -122,7 +120,7 @@ proc send(card: var MemoryCard, val: byte): tuple[done: bool, reply: seq[uint8]]
     result = (done: false, reply: @[0x5c])
   of ReceiveCommandAck2:
     if card.writing:
-      card.state = End
+      card.state = Done
     else:
       card.state = ReceiveAddressMSB
     result = (done: false, reply: @[0x5d])
@@ -141,9 +139,9 @@ proc send(card: var MemoryCard, val: byte): tuple[done: bool, reply: seq[uint8]]
     if card.writing:
       card.state = ReceiveCommandAck1
     else:
-      card.state = End
+      card.state = Done
     result = (done: false, reply: @[card.checksum])
-  of End:
+  of Done:
     card.state = Initial
     result = (done: true, reply: @[0x47])
 
