@@ -1,86 +1,39 @@
-import sdl3_nim
-import machine, rasteriser, basics, eventqueue, irq, gpu, savestates, cdrom, timer, cpu
+import machine, basics, eventqueue, irq, gpu, savestates, cdrom, timer, cpu
+import rasteriser except Rectangle
 import std/os
 import std/[monotimes, options, heapqueue, tables, algorithm]
-#import std/strformat
-import imguin/[simple, cimgui, impl_sdl3, impl_sdlrenderer3]
+import raylib
+import rlgl
+import std/strformat
+from opengl import glBlendColor
 
-template check(x: bool): untyped =
-  if not x:
-    echo $SDL_GetError()
-    assert false
+proc glBlendColor(r, g, b, a: float) {.header: "GL/gl.h", importc: "glBlendColor".}
 
-template check[T](x: ptr[T]): untyped =
-  block:
-    if x == nil:
-      echo $SDL_GetError()
-      assert false
-    x
-
-check SDL_Init(0xffffffffu32)
-
-var
-  window: ptr SDL_Window
-  render: ptr SDL_Renderer
-
-check SDL_CreateWindowAndRenderer("PSX Emulator", 1024, 768, SDL_WINDOW_OPENGL, addr window, addr render)
+initWindow(1024, 1024, "PSX Emulator")
+setExitKey(KeyboardKey.Null)
+setWindowMinSize(512, 512)
+setWindowState(flags(WindowResizable))
 
 let
-  pixelFormat = SDL_GetPixelFormatForMasks(32, 0xff, 0xff00u32, 0xff0000u32, 0)
-
-assert pixelFormat != SDL_PIXELFORMAT_UNKNOWN
-
-let
-  surface = check SDL_CreateSurfaceFrom(1024, 512, pixelFormat, addr vram, 1024*4)
+  vramImage = WeakImage(Image(data: addr vram, width: 1024, height: 512, mipmaps: 1, format: UncompressedR8g8b8a8))
+  vramTexture = loadTextureFromImage(vramImage.Image)
 
 var
-  pixel: Pixel
-  pixelSurface = check SDL_CreateSurfaceFrom(1, 1, pixelFormat, addr pixel, 4)
-
-var
-  width, height: int
-  display: ptr SDL_Surface = nil
   showVRam: bool = false
   fastForward: bool = true
+  displayImage: Image
+  displayTexture: raylib.Texture
 
-proc resizeDisplay: bool =
-  let newWidth = screenWidth()
-  let newHeight = screenHeight()
+proc updateTexture(texture: raylib.Texture, image: Image) =
+  updateTexture(texture, cast[ptr UncheckedArray[Color]](image.data).toOpenArray(0, image.width*image.height-1))
 
-  if width != newWidth or height != newHeight or display == nil:
-    width = newWidth
-    height = newHeight
-    if display != nil: SDL_DestroySurface(display)
-    display = SDL_CreateSurface(width.int32, height.int32, pixelFormat)
-    result = true
-  else:
-    result = false
+proc resizeDisplay(width, height: int32) =
+  displayImage = genImageColor(width, height, Black)
+  displayTexture = loadTextureFromImage(displayImage)
 
-discard resizeDisplay()
+resizeDisplay(1, 1)
 
-var
-  evt: SDL_Event
-  runGame = true
-
-#var fps: FpsManager
-#initFramerate(addr fps)
-#discard setFramerate(addr fps, refreshRate[region].uint32)
-
-func rampVal(i: int): int =
-  const
-    midpoint = 64
-    midval = 128*256
-    endpoint = 256
-    endval = 256*256
-
-  if i < midpoint:
-    i * midval div midpoint
-  else:
-    midval + (i - midpoint) * (endval - midval) div (endpoint - midpoint)
-
-var ramp: array[256, uint16]
-for i in 0..<256: ramp[i] = rampVal(i).uint16
-#discard window.setGammaRamp(addr ramp[0], addr ramp[0], addr ramp[0])
+setTargetFPS(refreshRate[region].int32)
 
 var prevClocks: MonoTime = getMonoTime()
 eventqueue.events.every(proc: int64 = clockRate, "rate") do():
@@ -120,112 +73,102 @@ eventqueue.events.every(proc: int64 = clockRate, "histogram") do():
 
 var showDemo = false
 var showMenu = false
-discard igCreateContext(nil)
+
+#discard igCreateContext(nil)
 #defer: igDestroyContext(nil)
+#igStyleColorsClassic(nil)
 
-doAssert ImGui_ImplSdlRenderer3_Init(cast[ptr SdlRenderer](render))
-#defer: ImGui_ImplOpenGL3_Shutdown()
+while not windowShouldClose():
+  if isKeyPressed(KeyboardKey.S):
+    echo "saving"
+    state = save()
 
-doAssert ImGui_ImplSdl3_InitForSDLRenderer(cast[ptr SdlWindow](window), cast[ptr SdlRenderer](render))
-#defer: ImGui_ImplSDL2_Shutdown()
+  if isKeyPressed(KeyboardKey.L):
+    echo "loading"
+    load(state)
 
-igStyleColorsClassic(nil)
+  if isKeyPressed(KeyboardKey.I):
+    echo "triggering IRQs"
+    for irq in 0..10:
+      irqs.signal(irq)
 
-while runGame:
-  while SDL_PollEvent(addr evt):
-    ImGui_ImplSDL3_ProcessEvent(cast[ptr SdlEvent](addr evt))
-    if SDL_EventType(evt.type_field) == SDL_EVENT_QUIT:
-      runGame = false
-      break
-    elif SDL_EventType(evt.type_field) == SDL_EVENT_KEYDOWN:
-      case evt.key.key
-      of SDLK_S:
-        echo "saving"
-        state = save()
+  if isKeyPressed(KeyboardKey.C):
+    echo dumpCDROM()
 
-      of SDLK_L:
-        echo "loading"
-        load(state)
+  if isKeyPressed(KeyboardKey.V):
+    showVRam = not showVRam
 
-      of SDLK_I:
-        echo "triggering IRQs"
-        for irq in 0..10:
-          irqs.signal(irq)
+  if isKeyPressed(KeyboardKey.W):
+    fastForward = not fastForward
 
-      of SDLK_C:
-        echo dumpCDROM()
+  if isKeyPressed(KeyboardKey.T):
+    timerDebug = not timerDebug
 
-      of SDLK_V:
-        showVRam = not showVRam
+  if isKeyPressed(KeyboardKey.SPACE):
+    paused = false
 
-      of SDLK_W:
-        fastForward = not fastForward
+  if isKeyPressed(KeyboardKey.P):
+    pauseOnPrimitive = not pauseOnPrimitive
+    paused = false
 
-      of SDLK_T:
-        timerDebug = not timerDebug
+  if isKeyPressed(KeyboardKey.M):
+    showMenu = not showMenu
 
-      of SDLK_SPACE:
-        paused = false
+  if isKeyPressed(KeyboardKey.D):
+    showDemo = not showDemo
 
-      of SDLK_P:
-        pauseOnPrimitive = not pauseOnPrimitive
-        paused = false
+  #igNewFrame()
 
-      of SDLK_M:
-        showMenu = not showMenu
-
-      of SDLK_D:
-        showDemo = not showDemo
-
-      else:
-        echo "unknown key"
-
-  ImGui_ImplSdlRenderer3_NewFrame()
-  ImGui_ImplSdl3_NewFrame()
-  igNewFrame()
-
-  if showDemo:
-    igShowDemoWindow(addr showDemo)
-  if showMenu:
-    if igBeginMainMenuBar():
-      if igBeginMenu("Options", true):
-        discard igMenuItemBoolPtr("Pause", "p", addr paused, true)
-        discard igMenuItemBoolPtr("Fast forward", "w", addr fastForward, true)
-        discard igMenuItemBoolPtr("Debug timers", "t", addr timerDebug, true)
-        discard igMenuItemBoolPtr("Show VRAM", "v", addr showVram, true)
-        discard igMenuItemBoolPtr("Show Dear ImGui demo", "d", addr showDemo, true)
-        igEndMenu()
-      igEndMainMenuBar()
+  #if showDemo:
+  #  igShowDemoWindow(addr showDemo)
+  #if showMenu:
+  #  if igBeginMainMenuBar():
+  #    if igBeginMenu("Options", true):
+  #      discard igMenuItemBoolPtr("Pause", "p", addr paused, true)
+  #      discard igMenuItemBoolPtr("Fast forward", "w", addr fastForward, true)
+  #      discard igMenuItemBoolPtr("Debug timers", "t", addr timerDebug, true)
+  #      discard igMenuItemBoolPtr("Show VRAM", "v", addr showVram, true)
+  #      discard igMenuItemBoolPtr("Show Dear ImGui demo", "d", addr showDemo, true)
+  #      igEndMenu()
+  #    igEndMainMenuBar()
 
   # TODO: this seems to be running slow. Clean up the vblank handling.
   runSystem(nextVBlankDelta())
   runSystem(vblankClocks())
 
-  #if getFramerate(addr fps) != refreshRate[region].cint:
-  #  check setFramerate(addr fps, refreshRate[region].uint32)
-  #if not fastForward: check framerateDelay(addr fps)
+  if screenWidth() != displayImage.width or screenHeight() != displayImage.height:
+    resizeDisplay(screenWidth().int32, screenHeight().int32)
+
+  let lines = renderedLines()
+  let area = displayArea()
+
+  for i in 0 ..< screenHeight():
+    for j in 0 ..< screenWidth():
+      let pixel = gpu.display[i][j]
+      imageDrawPixel(displayImage, j.int32, i.int32, Color(r: pixel.red.uint8, g: pixel.green.uint8, b: pixel.blue.uint8, a: 255))
 
   let time = getMonoTime()
   lastFrameTime = time
-  discard resizeDisplay()
-  for i in 0 ..< screenHeight():
-    for j in 0 ..< screenWidth():
-      pixel = gpu.display[i][j].toPixel
-      var srcRect = SDL_Rect(x: 0, y: 0, w: width.cint, h: 1)
-      var destRect = SDL_Rect(x: j.cint, y: i.cint, w: 1, h: 1)
-      check SDL_BlitSurface(pixelSurface, addr(srcRect), display, addr(destRect))
 
-  let texture = check SDL_CreateTextureFromSurface(render, if showVRam: surface else: display)
-#  check render.setLogicalSize(if showVRam: 1024 else: width, if showVRam: 512 else: height)
-  check SDL_SetRenderDrawColor(render, 0, 0, 0, 255)
-  check SDL_RenderClear(render)
-  if displayEnabled() or showVRam:
-    check SDL_RenderTexture(render, texture, nil, nil)
-  SDL_DestroyTexture(texture)
+  beginDrawing()
+  drawRectangle(0, 0, getScreenWidth(), getScreenHeight(), Black)
+  let texture =
+    if showVRam: addr vramTexture else: addr displayTexture
+  let image =
+    if showVRam: cast[ptr Image](addr vramImage) else: addr displayImage
+  updateTexture(texture[], image[])
+  let sourceRect = Rectangle(x: 0, y: 0, width: texture[].width.float32, height: texture[].height.float32)
+  let scaleX = getScreenWidth().float32 / texture[].width.float32
+  let scaleY = getScreenHeight().float32 / texture[].height.float32
+  let scale = min(scaleX, scaleY)
+  let offsetX = (scaleX - scale) * 0.5 * texture[].width.float32
+  let offsetY = (scaleY - scale) * 0.5 * texture[].height.float32
+  let destRect = Rectangle(x: offsetX, y: offsetY, width: scale * texture[].width.float32, height: scale * texture[].height.float32)
+  setBlendFactorsSeparate(One, Zero, ConstantColor, Zero, FuncAdd, FuncAdd)
+  glBlendColor(0, 0, 0, 1)
+  blendMode(CustomSeparate):
+    drawTexture(texture[], sourceRect, destRect, Vector2(x: 0, y: 0), 0, White)
+  endDrawing()
+  echo $getFPS()
 
-  igRender()
-  ImGui_ImplSdlRenderer3_RenderDrawData(cast[ptr impl_sdlrenderer3.ImDrawData](igGetDrawData()), render)
-  SDL_RenderPresent(render)
-
-SDL_DestroyRenderer(render)
-SDL_DestroyWindow(window)
+#  igRender()
