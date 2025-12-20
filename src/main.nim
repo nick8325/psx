@@ -33,8 +33,6 @@ proc resizeDisplay(width, height: int32) =
 
 resizeDisplay(1, 1)
 
-setTargetFPS(refreshRate[region].int32)
-
 var prevClocks: MonoTime = getMonoTime()
 eventqueue.events.every(proc: int64 = clockRate, "rate") do():
   let clocks: MonoTime = getMonoTime()
@@ -133,6 +131,7 @@ while not windowShouldClose():
   #    igEndMainMenuBar()
 
   # TODO: this seems to be running slow. Clean up the vblank handling.
+  setTargetFPS(refreshRate[region].int32)
   runSystem(nextVBlankDelta())
   runSystem(vblankClocks())
 
